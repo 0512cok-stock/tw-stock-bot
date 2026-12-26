@@ -18,6 +18,11 @@ JOBS = {
         "caption_rev.txt",
         "0050成分股月營收年增率排行\n資料來源:公開資訊觀測站\n僅供參考,不構成投資建議。",
     ),
+    "margin": (
+        "margin.png",
+        "caption_margin.txt",
+        "上市融資餘額更新\n資料來源:臺灣證券交易所\n僅供參考,不構成投資建議。",
+    ),
     "etf": (
         "etf.png",
         "caption_etf.txt",
