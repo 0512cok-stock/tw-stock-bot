@@ -5,12 +5,32 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch
 
 plt.rcParams["font.sans-serif"] = ["Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK SC"]
 plt.rcParams["axes.unicode_minus"] = False
 
 TWSE_URL = "https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
+
+# 乾淨白底卡片風配色
+BG = "#F8FAFC"
+CARD = "#FFFFFF"
+BORDER = "#E2E8F0"
+INK = "#0F172A"
+MUTED = "#64748B"
+PANEL = "#F1F5F9"
+UP, UP_BG = "#DC2626", "#FEE2E2"      # 紅增
+DOWN, DOWN_BG = "#16A34A", "#DCFCE7"  # 綠減
+FLAT, FLAT_BG = "#64748B", "#F1F5F9"  # 平盤
+
+
+def trend_style(change):
+    if change > 0:
+        return UP, UP_BG, "▲", "🔴"
+    if change < 0:
+        return DOWN, DOWN_BG, "▼", "🟢"
+    return FLAT, FLAT_BG, "—", "⚪"
 
 
 def fetch(day):
@@ -40,6 +60,149 @@ def fetch(day):
     }
 
 
+def streak(history):
+    """融資餘額連增/連減天數(以最新一日往回數,含最新一日)"""
+    diffs = [history[i]["margin_amount"] - history[i - 1]["margin_amount"]
+             for i in range(1, len(history))]
+    if not diffs or diffs[-1] == 0:
+        return 0
+    sign = 1 if diffs[-1] > 0 else -1
+    count = 0
+    for d in reversed(diffs):
+        if (d > 0) == (sign > 0) and d != 0:
+            count += 1
+        else:
+            break
+    return sign * count
+
+
+def observation(history, latest, short_change):
+    parts = []
+    s = streak(history)
+    if s >= 2:
+        parts.append(f"融資餘額連續 {s} 個交易日增加")
+    elif s <= -2:
+        parts.append(f"融資餘額連續 {abs(s)} 個交易日減少")
+    amounts = [d["margin_amount"] for d in history]
+    hi, lo = max(amounts), min(amounts)
+    pos = (latest["margin_amount"] - lo) / (hi - lo) if hi > lo else 0.5
+    if pos >= 0.8:
+        parts.append("目前處於近 20 日高檔區")
+    elif pos <= 0.2:
+        parts.append("目前處於近 20 日低檔區")
+    else:
+        parts.append("目前處於近 20 日區間整理")
+    if abs(short_change) >= 10000:
+        word = "大增" if short_change > 0 else "大減"
+        parts.append(f"融券單日{word} {abs(short_change):,} 張,超過 1 萬張")
+    return "、".join(parts) + "。"
+
+
+def draw(history, latest, change, short_change):
+    dates = [d["date"].strftime("%m/%d") for d in history]
+    amounts = [d["margin_amount"] for d in history]
+    color, color_bg, arrow, _ = trend_style(change)
+    scolor, _, _, _ = trend_style(short_change)
+    date_text = latest["date"].strftime("%Y/%m/%d")
+
+    fig = plt.figure(figsize=(9, 9), dpi=120)
+    fig.patch.set_facecolor(BG)
+    # 主體白色圓角卡片
+    card = FancyBboxPatch(
+        (0.03, 0.03), 0.94, 0.94,
+        boxstyle="round,pad=0,rounding_size=0.025",
+        facecolor=CARD, edgecolor=BORDER, linewidth=1.2,
+        transform=fig.transFigure, zorder=0,
+    )
+    fig.add_artist(card)
+
+    # 【上方 KPI 區】
+    fig.text(0.09, 0.925, "台股盤後籌碼速報", fontsize=15, color=MUTED, va="center")
+    fig.text(0.91, 0.925, date_text, fontsize=15, color=MUTED, va="center", ha="right")
+    fig.text(0.09, 0.878, "上市融資餘額", fontsize=30, color=INK, va="center",
+             fontweight="bold")
+    fig.text(0.09, 0.812, f"{latest['margin_amount']:,.1f}", fontsize=52, color=INK,
+             va="center", fontweight="bold")
+    fig.text(0.545, 0.795, "億元", fontsize=20, color=MUTED, va="center")
+    # 增減膠囊標籤
+    capsule = FancyBboxPatch(
+        (0.65, 0.782), 0.26, 0.052,
+        boxstyle="round,pad=0,rounding_size=0.026",
+        facecolor=color_bg, edgecolor="none",
+        transform=fig.transFigure, zorder=1,
+    )
+    fig.add_artist(capsule)
+    fig.text(0.78, 0.808, f"{arrow} {change:+,.1f} 億", fontsize=19, color=color,
+             va="center", ha="center", fontweight="bold", zorder=2)
+
+    # 【中間折線圖區】
+    ax = fig.add_axes([0.09, 0.30, 0.82, 0.40])
+    ax.set_facecolor(CARD)
+    x = list(range(len(dates)))
+    lo, hi = min(amounts), max(amounts)
+    span = (hi - lo) or 1
+    ymin, ymax = lo - span * 0.18, hi + span * 0.18
+    ax.set_ylim(ymin, ymax)
+    ax.set_xlim(-0.4, len(dates) - 0.6)
+    ax.plot(x, amounts, color=color, linewidth=3, zorder=3)
+    ax.fill_between(x, amounts, ymin, color=color, alpha=0.10, zorder=2)
+    ax.grid(axis="y", color=BORDER, linestyle="--", linewidth=0.9, zorder=1)
+    ax.set_axisbelow(True)
+    for s in ["top", "right", "left"]:
+        ax.spines[s].set_visible(False)
+    ax.spines["bottom"].set_color(BORDER)
+    ax.set_yticks([])
+    # X 軸水平顯示 6 個日期,包含最新交易日
+    n = len(dates)
+    idx = sorted({round(i * (n - 1) / 5) for i in range(6)})
+    ax.set_xticks(idx)
+    ax.set_xticklabels([dates[i] for i in idx], fontsize=13, color=MUTED)
+    ax.tick_params(axis="x", length=0, pad=8)
+
+    # 高點 / 低點 / 最新一天圓點與標註
+    hi_i = amounts.index(hi)
+    lo_i = amounts.index(lo)
+    for i, va, dy in [(hi_i, "bottom", 10), (lo_i, "top", -10)]:
+        if i == n - 1:
+            continue
+        ax.scatter([i], [amounts[i]], s=55, color=color, zorder=4)
+        ax.annotate(f"{amounts[i]:,.1f}", (i, amounts[i]), ha="center", va=va,
+                    fontsize=13, color=MUTED, xytext=(0, dy),
+                    textcoords="offset points")
+    ax.scatter([n - 1], [amounts[-1]], s=170, color=color,
+               edgecolors="white", linewidths=2.5, zorder=5)
+    va, dy = ("bottom", 12) if change >= 0 else ("top", -12)
+    ax.annotate(f"{amounts[-1]:,.1f}", (n - 1, amounts[-1]), ha="right", va=va,
+                fontsize=15, color=INK, fontweight="bold", xytext=(0, dy),
+                textcoords="offset points")
+
+    # 【下方 3 欄資訊卡】
+    cols = [
+        ("上市融資張數", f"{latest['margin_lots']:,}", INK),
+        ("上市融券餘額(張)", f"{latest['short_lots']:,}", INK),
+        ("融券較前日增減(張)", f"{short_change:+,}", scolor),
+    ]
+    for k, (label, value, vcolor) in enumerate(cols):
+        left = 0.09 + k * 0.283
+        panel = FancyBboxPatch(
+            (left, 0.115), 0.263, 0.125,
+            boxstyle="round,pad=0,rounding_size=0.018",
+            facecolor=PANEL, edgecolor="none",
+            transform=fig.transFigure, zorder=1,
+        )
+        fig.add_artist(panel)
+        fig.text(left + 0.1315, 0.205, label, fontsize=13.5, color=MUTED,
+                 ha="center", va="center", zorder=2)
+        fig.text(left + 0.1315, 0.152, value, fontsize=21, color=vcolor,
+                 ha="center", va="center", fontweight="bold", zorder=2)
+
+    # 【最底層頁尾】
+    fig.text(0.5, 0.068, "資料來源:臺灣證券交易所｜僅供參考,不構成投資建議",
+             fontsize=12.5, color=MUTED, ha="center", va="center")
+    fig.savefig("margin.png", facecolor=BG)
+    plt.close(fig)
+
+
 def main():
     tw = dt.timezone(dt.timedelta(hours=8))
     today = dt.datetime.now(tw).date()
@@ -65,49 +228,25 @@ def main():
         raise SystemExit(0)
 
     history.reverse()
-    dates = [d["date"].strftime("%m/%d") for d in history]
-    amounts = [d["margin_amount"] for d in history]
-
     change = latest["margin_amount"] - latest["margin_amount_prev"]
     short_change = latest["short_lots"] - latest["short_lots_prev"]
     date_text = latest["date"].strftime("%Y/%m/%d")
 
-    fig, ax = plt.subplots(figsize=(8, 8), dpi=150)
-    color = "#e53935" if change >= 0 else "#2e7d32"  # 台股習慣:紅增綠減
-    ax.plot(dates, amounts, color=color, linewidth=2.5, marker="o", markersize=4)
-    ax.fill_between(range(len(dates)), amounts, min(amounts), color=color, alpha=0.12)
-    ax.set_title(f"{date_text} 上市融資餘額(億元)", fontsize=20, pad=20)
-    ax.tick_params(axis="x", labelsize=11, rotation=45)
-    ax.tick_params(axis="y", labelsize=12)
-    ax.annotate(
-        f"{latest['margin_amount']:,.1f} 億\n({change:+,.1f} 億)",
-        (len(dates) - 1, amounts[-1]),
-        ha="right",
-        va="bottom" if change >= 0 else "top",
-        fontsize=16,
-        xytext=(-6, 8 if change >= 0 else -8),
-        textcoords="offset points",
-    )
-    ax.margins(y=0.15)
-    ax.grid(axis="y", alpha=0.3)
-    for s in ["top", "right"]:
-        ax.spines[s].set_visible(False)
-    fig.text(0.5, 0.01, "資料來源:臺灣證券交易所 · 僅供參考,不構成投資建議",
-             ha="center", fontsize=10, color="#666")
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
-    fig.savefig("margin.png")
+    draw(history, latest, change, short_change)
 
-    def word(v):
-        return "增加" if v >= 0 else "減少"
-
+    _, _, _, m_icon = trend_style(change)
+    _, _, _, s_icon = trend_style(short_change)
     caption = (
-        f"{date_text} 上市融資餘額更新\n"
-        f"融資餘額 {latest['margin_amount']:,.1f} 億元,"
-        f"較前一交易日{word(change)} {abs(change):,.1f} 億元;"
-        f"融資張數 {latest['margin_lots']:,} 張。\n"
-        f"融券餘額 {latest['short_lots']:,} 張,"
-        f"較前一交易日{word(short_change)} {abs(short_change):,} 張。\n\n"
-        "資料來源:臺灣證券交易所\n僅供參考,不構成投資建議。"
+        f"📊 【台股籌碼速報】{date_text} 上市融資融券\n\n"
+        f"{m_icon} 融資餘額:{latest['margin_amount']:,.1f} 億元"
+        f"(較前日 {change:+,.1f} 億元)\n"
+        f"　融資張數:{latest['margin_lots']:,} 張\n\n"
+        f"{s_icon} 融券餘額:{latest['short_lots']:,} 張"
+        f"(較前日 {short_change:+,} 張)\n\n"
+        f"💡 今日觀察:{observation(history, latest, short_change)}\n\n"
+        "資料來源:臺灣證券交易所\n"
+        "僅供參考,不構成投資建議。\n"
+        "#台股 #融資餘額 #籌碼面 #每日盤後"
     )
     with open("caption_margin.txt", "w", encoding="utf-8") as f:
         f.write(caption)
