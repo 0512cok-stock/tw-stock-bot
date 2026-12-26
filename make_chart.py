@@ -102,7 +102,10 @@ def fetch_tpex(day):
 
 def main():
     tw = dt.timezone(dt.timedelta(hours=8))
-    today = dt.datetime.now(tw).date()
+    now = dt.datetime.now(tw)
+    today = now.date()
+    # 排程被延遲到半夜才跑時,目標改為最近一個交易日,不要因為跨日就跳過
+    overnight = now.hour < 12
 
     data = None
     for i in range(8):
@@ -112,7 +115,7 @@ def main():
     if not data:
         raise SystemExit("找不到資料")
 
-    if data["date"] != today.strftime("%Y%m%d"):
+    if data["date"] != today.strftime("%Y%m%d") and not overnight:
         print("今天沒有新資料(休市或尚未公布),不發文")
         raise SystemExit(0)
 

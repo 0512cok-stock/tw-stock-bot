@@ -210,8 +210,10 @@ def draw(history, latest, change, short_change):
 
 def main():
     tw = dt.timezone(dt.timedelta(hours=8))
-    today = dt.datetime.now(tw).date()
-    use_latest = os.environ.get("USE_LATEST", "").lower() == "true"
+    now = dt.datetime.now(tw)
+    today = now.date()
+    # 排程被延遲到半夜才跑時,改用最近一個交易日,不要因為跨日就跳過
+    use_latest = os.environ.get("USE_LATEST", "").lower() == "true" or now.hour < 12
 
     # 往前收集最近 20 個交易日,畫走勢圖用
     history = []
