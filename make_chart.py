@@ -5,6 +5,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch
 
 plt.rcParams["font.sans-serif"] = ["Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK SC"]
 plt.rcParams["axes.unicode_minus"] = False
@@ -139,45 +140,91 @@ def main():
 
     names = ["外資", "投信", "自營商", "三大法人合計"]
     values = [foreign, trust, dealer, total]
-    colors = ["#e53935" if v >= 0 else "#2e7d32" for v in values]  # 台股習慣:紅買綠賣
+    BG, CARD, BORDER = "#F8FAFC", "#FFFFFF", "#E2E8F0"
+    INK, MUTED, PANEL = "#0F172A", "#64748B", "#F1F5F9"
+    UP, UP_BG, DOWN, DOWN_BG = "#DC2626", "#FEE2E2", "#16A34A", "#DCFCE7"
+    colors = [UP if v >= 0 else DOWN for v in values]
 
     d = data["date"]
     date_text = f"{d[:4]}/{d[4:6]}/{d[6:]}"
 
-    fig, ax = plt.subplots(figsize=(8, 8), dpi=150)
-    bars = ax.bar(names, values, color=colors, width=0.6)
-    ax.axhline(0, color="#888", linewidth=1)
-    ax.set_title(f"{date_text} 三大法人買賣超({scope},億元)", fontsize=20, pad=20)
-    ax.tick_params(axis="x", labelsize=15)
+    fig = plt.figure(figsize=(9, 9), dpi=120)
+    fig.patch.set_facecolor(BG)
+    fig.add_artist(FancyBboxPatch(
+        (0.03, 0.03), 0.94, 0.94, boxstyle="round,pad=0,rounding_size=0.025",
+        facecolor=CARD, edgecolor=BORDER, linewidth=1.2,
+        transform=fig.transFigure, zorder=0))
+    fig.text(0.09, 0.925, "台股盤後籌碼速報", fontsize=15, color=MUTED, va="center")
+    fig.text(0.91, 0.925, date_text, fontsize=15, color=MUTED, va="center", ha="right")
+    fig.text(0.09, 0.878, f"三大法人買賣超（{scope}）", fontsize=30, color=INK,
+             va="center", fontweight="bold")
+    total_text = fig.text(0.09, 0.812, f"{total:+,.1f}", fontsize=52,
+                          color=UP if total >= 0 else DOWN, va="center",
+                          fontweight="bold")
+    fig.canvas.draw()
+    bbox = total_text.get_window_extent().transformed(fig.transFigure.inverted())
+    fig.text(bbox.x1 + 0.012, bbox.y0 + 0.012, "億元", fontsize=20,
+             color=MUTED, va="bottom")
+    capsule_x = bbox.x1 + 0.097
+    fig.add_artist(FancyBboxPatch(
+        (capsule_x, 0.782), 0.24, 0.052,
+        boxstyle="round,pad=0,rounding_size=0.026",
+        facecolor=UP_BG if total >= 0 else DOWN_BG, edgecolor="none",
+        transform=fig.transFigure, zorder=1))
+    fig.text(capsule_x + 0.12, 0.808,
+             "▲ 合計買超" if total >= 0 else "▼ 合計賣超", fontsize=19,
+             color=UP if total >= 0 else DOWN, va="center", ha="center",
+             fontweight="bold", zorder=2)
+
+    ax = fig.add_axes([0.09, 0.30, 0.82, 0.40])
+    ax.set_facecolor(CARD)
+    bars = ax.bar(names, values, color=colors, width=0.58, zorder=3)
+    ax.axhline(0, color=BORDER, linewidth=1.2, zorder=2)
+    ax.grid(axis="y", color=BORDER, linestyle="--", linewidth=0.9, zorder=1)
+    ax.set_axisbelow(True)
+    for sp in ["top", "right", "left"]:
+        ax.spines[sp].set_visible(False)
+    ax.spines["bottom"].set_color(BORDER)
+    ax.set_yticks([])
+    ax.set_xticks([])
     for b, v in zip(bars, values):
-        y = b.get_height()
-        ax.annotate(
-            f"{v:+.1f}",
-            (b.get_x() + b.get_width() / 2, y),
-            ha="center",
-            va="bottom" if v >= 0 else "top",
-            fontsize=16,
-            xytext=(0, 6 if v >= 0 else -6),
-            textcoords="offset points",
-        )
-    ax.margins(y=0.15)
-    for s in ["top", "right"]:
-        ax.spines[s].set_visible(False)
-    fig.text(0.5, 0.01, f"資料來源:{source} · 僅供參考,不構成投資建議",
-             ha="center", fontsize=10, color="#666")
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
-    fig.savefig("chart.png")
+        ax.annotate(f"{v:+,.1f}", (b.get_x() + b.get_width() / 2, v),
+                    ha="center", va="bottom" if v >= 0 else "top", fontsize=16,
+                    fontweight="bold", color=UP if v >= 0 else DOWN,
+                    xytext=(0, 6 if v >= 0 else -6), textcoords="offset points")
+    ax.margins(y=0.18)
+
+    for k, (label, v) in enumerate(zip(names[:3], values[:3])):
+        left = 0.09 + k * 0.283
+        fig.add_artist(FancyBboxPatch(
+            (left, 0.115), 0.263, 0.125,
+            boxstyle="round,pad=0,rounding_size=0.018",
+            facecolor=PANEL, edgecolor="none",
+            transform=fig.transFigure, zorder=1))
+        fig.text(left + 0.1315, 0.205, f"{label}（億元）", fontsize=13.5,
+                 color=MUTED, ha="center", va="center", zorder=2)
+        fig.text(left + 0.1315, 0.152, f"{v:+,.1f}", fontsize=21,
+                 color=UP if v >= 0 else DOWN, ha="center", va="center",
+                 fontweight="bold", zorder=2)
+    fig.text(0.5, 0.068, f"資料來源：{source}｜僅供參考，不構成投資建議",
+             fontsize=12.5, color=MUTED, ha="center", va="center")
+    fig.savefig("chart.png", facecolor=BG)
+    plt.close(fig)
 
     def word(v):
         return "買超" if v >= 0 else "賣超"
 
+    def icon(v):
+        return "🔴" if v > 0 else ("🟢" if v < 0 else "⚪")
+
     caption = (
-        f"{date_text} 三大法人買賣超({scope})\n"
-        f"外資{word(foreign)} {abs(foreign):.1f} 億、"
-        f"投信{word(trust)} {abs(trust):.1f} 億、"
-        f"自營商{word(dealer)} {abs(dealer):.1f} 億,"
-        f"三大法人合計{word(total)} {abs(total):.1f} 億。\n\n"
-        f"資料來源:{source}\n僅供參考,不構成投資建議。"
+        f"📊 【台股籌碼速報】{date_text} 三大法人買賣超（{scope}）\n\n"
+        f"{icon(foreign)} 外資{word(foreign)}：{abs(foreign):,.1f} 億元\n"
+        f"{icon(trust)} 投信{word(trust)}：{abs(trust):,.1f} 億元\n"
+        f"{icon(dealer)} 自營商{word(dealer)}：{abs(dealer):,.1f} 億元\n"
+        f"{icon(total)} 三大法人合計{word(total)}：{abs(total):,.1f} 億元\n\n"
+        f"資料來源：{source}\n僅供參考，不構成投資建議。\n"
+        "#台股 #三大法人 #籌碼面 #每日盤後"
     )
     with open("caption_chart.txt", "w", encoding="utf-8") as f:
         f.write(caption)

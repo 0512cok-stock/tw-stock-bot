@@ -6,6 +6,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch
 
 plt.rcParams["font.sans-serif"] = ["Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK SC"]
 plt.rcParams["axes.unicode_minus"] = False
@@ -154,24 +155,30 @@ def fetch_tpex(day):
 
 
 def panel(ax, items, title, color):
-    labels = [n for n, _ in items][::-1]
+    def short(n):
+        code, _, name = n.partition(" ")
+        return f"{code} {name[:6]}" if len(name) > 6 else n
+    labels = [short(n) for n, _ in items][::-1]
     vals = [v for _, v in items][::-1]
-    ax.barh(labels, vals, color=color)
-    ax.set_title(title, fontsize=17, pad=12)
+    ax.set_facecolor("#F8FAFC")
+    ax.barh(labels, vals, color=color, height=0.62, zorder=3)
+    ax.set_title(title, fontsize=16, pad=10, color="#0F172A", fontweight="bold",
+                 loc="left")
     for i, v in enumerate(vals):
-        ax.annotate(
-            f"{v:+,.0f}",
-            (v, i),
-            ha="left" if v >= 0 else "right",
-            va="center",
-            fontsize=11,
-            xytext=(4 if v >= 0 else -4, 0),
-            textcoords="offset points",
-        )
-    ax.margins(x=0.25)
-    ax.tick_params(axis="y", labelsize=12)
-    for s in ["top", "right"]:
-        ax.spines[s].set_visible(False)
+        if v >= 0:
+            ax.annotate(f"{v:+,.0f}", (v, i), ha="left", va="center",
+                        fontsize=10.5, color=color, fontweight="bold",
+                        xytext=(4, 0), textcoords="offset points")
+        else:
+            # 賣超數值寫在綠條右側外,避免壓到股票名稱
+            ax.annotate(f"{v:+,.0f}", (0, i), ha="left", va="center",
+                        fontsize=10.5, color=color, fontweight="bold",
+                        xytext=(4, 0), textcoords="offset points")
+    ax.margins(x=0.45)
+    ax.set_xticks([])
+    ax.tick_params(axis="y", labelsize=11.5, colors="#0F172A", length=0)
+    for sp in ["top", "right", "left", "bottom"]:
+        ax.spines[sp].set_visible(False)
 
 
 def main():
@@ -218,26 +225,44 @@ def main():
     d = data["date"]
     date_text = f"{d[:4]}/{d[4:6]}/{d[6:]}"
 
-    fig, axes = plt.subplots(2, 2, figsize=(15, 12), dpi=120)
-    red, green = "#e53935", "#2e7d32"
-    panel(axes[0][0], foreign[:10], "外資買超前10名", red)
-    panel(axes[0][1], trust[:10], "投信買超前10名", red)
-    panel(axes[1][0], foreign[::-1][:10], "外資賣超前10名", green)
-    panel(axes[1][1], trust[::-1][:10], "投信賣超前10名", green)
+    BG, CARD, BORDER = "#F8FAFC", "#FFFFFF", "#E2E8F0"
+    INK, MUTED = "#0F172A", "#64748B"
+    fig = plt.figure(figsize=(9, 11.25), dpi=120)
+    fig.patch.set_facecolor(BG)
+    fig.add_artist(FancyBboxPatch(
+        (0.025, 0.02), 0.95, 0.96, boxstyle="round,pad=0,rounding_size=0.02",
+        facecolor=CARD, edgecolor=BORDER, linewidth=1.2,
+        transform=fig.transFigure, zorder=0))
+    fig.text(0.07, 0.955, "台股盤後籌碼速報", fontsize=15, color=MUTED, va="center")
+    fig.text(0.93, 0.955, date_text, fontsize=15, color=MUTED, va="center", ha="right")
+    fig.text(0.07, 0.918, f"外資、投信買賣超排行（{scope}）", fontsize=27,
+             color=INK, va="center", fontweight="bold")
+    fig.text(0.07, 0.888, "單位：張", fontsize=14, color=MUTED, va="center")
 
-    fig.suptitle(f"{date_text} 外資、投信買賣超排行({scope},單位:張)", fontsize=22)
-    fig.text(0.5, 0.01, f"資料來源:{source} · 僅供參考,不構成投資建議",
-             ha="center", fontsize=11, color="#666")
-    fig.tight_layout(rect=(0, 0.03, 1, 0.95), h_pad=3, w_pad=3)
-    fig.savefig("rank.png")
+    red, green = "#DC2626", "#16A34A"
+    positions = [(0.195, 0.53), (0.645, 0.53), (0.195, 0.115), (0.645, 0.115)]
+    panels = [
+        (foreign[:10], "外資買超前10名", red),
+        (trust[:10], "投信買超前10名", red),
+        (foreign[::-1][:10], "外資賣超前10名", green),
+        (trust[::-1][:10], "投信賣超前10名", green),
+    ]
+    for (left, bottom), (items, title, color) in zip(positions, panels):
+        ax = fig.add_axes([left, bottom, 0.245, 0.30])
+        panel(ax, items, title, color)
+    fig.text(0.5, 0.052, f"資料來源：{source}｜僅供參考，不構成投資建議",
+             fontsize=12.5, color=MUTED, ha="center", va="center")
+    fig.savefig("rank.png", facecolor=BG)
+    plt.close(fig)
 
     caption = (
-        f"{date_text} 外資、投信買賣超排行({scope},單位:張)\n"
-        f"外資買超第一名:{foreign[0][0]}({foreign[0][1]:+,.0f} 張)\n"
-        f"外資賣超第一名:{foreign[-1][0]}({foreign[-1][1]:+,.0f} 張)\n"
-        f"投信買超第一名:{trust[0][0]}({trust[0][1]:+,.0f} 張)\n"
-        f"投信賣超第一名:{trust[-1][0]}({trust[-1][1]:+,.0f} 張)\n\n"
-        f"資料來源:{source}\n僅供參考,不構成投資建議。"
+        f"📊 【台股籌碼速報】{date_text} 外資、投信買賣超排行（{scope}，單位：張）\n\n"
+        f"🔴 外資買超第一名：{foreign[0][0]}（{foreign[0][1]:+,.0f} 張）\n"
+        f"🟢 外資賣超第一名：{foreign[-1][0]}（{foreign[-1][1]:+,.0f} 張）\n"
+        f"🔴 投信買超第一名：{trust[0][0]}（{trust[0][1]:+,.0f} 張）\n"
+        f"🟢 投信賣超第一名：{trust[-1][0]}（{trust[-1][1]:+,.0f} 張）\n\n"
+        f"資料來源：{source}\n僅供參考，不構成投資建議。\n"
+        "#台股 #外資 #投信 #籌碼面 #每日盤後"
     )
     with open("caption_rank.txt", "w", encoding="utf-8") as f:
         f.write(caption)
