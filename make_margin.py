@@ -93,9 +93,11 @@ def observation(history, latest, short_change):
     else:
         parts.append("目前處於近 20 日區間整理")
     if abs(short_change) >= 10000:
-        word = "大增" if short_change > 0 else "大減"
-        parts.append(f"融券單日{word} {abs(short_change):,} 張,超過 1 萬張")
-    return "、".join(parts) + "。"
+        if short_change > 0:
+            parts.append(f"融券單日大增 {abs(short_change):,} 張，空方力道升溫")
+        else:
+            parts.append(f"融券單日大幅回補 {abs(short_change):,} 張，空單退場明顯")
+    return "，".join(parts) + "。"
 
 
 def draw(history, latest, change, short_change):
@@ -121,18 +123,24 @@ def draw(history, latest, change, short_change):
     fig.text(0.91, 0.925, date_text, fontsize=15, color=MUTED, va="center", ha="right")
     fig.text(0.09, 0.878, "上市融資餘額", fontsize=30, color=INK, va="center",
              fontweight="bold")
-    fig.text(0.09, 0.812, f"{latest['margin_amount']:,.1f}", fontsize=52, color=INK,
-             va="center", fontweight="bold")
-    fig.text(0.545, 0.795, "億元", fontsize=20, color=MUTED, va="center")
+    amount_text = fig.text(0.09, 0.812, f"{latest['margin_amount']:,.1f}",
+                           fontsize=52, color=INK, va="center", fontweight="bold")
+    # 量測大字實際寬度,讓「億元」緊貼數字右側、膠囊再接在其右邊
+    fig.canvas.draw()
+    bbox = amount_text.get_window_extent().transformed(fig.transFigure.inverted())
+    unit_x = bbox.x1 + 0.012
+    fig.text(unit_x, bbox.y0 + 0.012, "億元", fontsize=20, color=MUTED, va="bottom")
+    capsule_x = unit_x + 0.085
     # 增減膠囊標籤
     capsule = FancyBboxPatch(
-        (0.65, 0.782), 0.26, 0.052,
+        (capsule_x, 0.782), 0.26, 0.052,
         boxstyle="round,pad=0,rounding_size=0.026",
         facecolor=color_bg, edgecolor="none",
         transform=fig.transFigure, zorder=1,
     )
     fig.add_artist(capsule)
-    fig.text(0.78, 0.808, f"{arrow} {change:+,.1f} 億", fontsize=19, color=color,
+    fig.text(capsule_x + 0.13, 0.808, f"{arrow} {change:+,.1f} 億",
+             fontsize=19, color=color,
              va="center", ha="center", fontweight="bold", zorder=2)
 
     # 【中間折線圖區】
@@ -169,12 +177,9 @@ def draw(history, latest, change, short_change):
         ax.annotate(f"{amounts[i]:,.1f}", (i, amounts[i]), ha="center", va=va,
                     fontsize=13, color=MUTED, xytext=(0, dy),
                     textcoords="offset points")
+    # 最新一天只保留圓點(白色外框),數值已在上方 KPI 大字顯示,不再標註
     ax.scatter([n - 1], [amounts[-1]], s=170, color=color,
                edgecolors="white", linewidths=2.5, zorder=5)
-    va, dy = ("bottom", 12) if change >= 0 else ("top", -12)
-    ax.annotate(f"{amounts[-1]:,.1f}", (n - 1, amounts[-1]), ha="right", va=va,
-                fontsize=15, color=INK, fontweight="bold", xytext=(0, dy),
-                textcoords="offset points")
 
     # 【下方 3 欄資訊卡】
     cols = [
@@ -238,14 +243,14 @@ def main():
     _, _, _, s_icon = trend_style(short_change)
     caption = (
         f"📊 【台股籌碼速報】{date_text} 上市融資融券\n\n"
-        f"{m_icon} 融資餘額:{latest['margin_amount']:,.1f} 億元"
-        f"(較前日 {change:+,.1f} 億元)\n"
-        f"　融資張數:{latest['margin_lots']:,} 張\n\n"
-        f"{s_icon} 融券餘額:{latest['short_lots']:,} 張"
-        f"(較前日 {short_change:+,} 張)\n\n"
-        f"💡 今日觀察:{observation(history, latest, short_change)}\n\n"
-        "資料來源:臺灣證券交易所\n"
-        "僅供參考,不構成投資建議。\n"
+        f"{m_icon} 融資餘額：{latest['margin_amount']:,.1f} 億元"
+        f"（較前日 {change:+,.1f} 億元）\n"
+        f"　融資張數：{latest['margin_lots']:,} 張\n\n"
+        f"{s_icon} 融券餘額：{latest['short_lots']:,} 張"
+        f"（較前日 {short_change:+,} 張）\n\n"
+        f"💡 今日觀察：{observation(history, latest, short_change)}\n\n"
+        "資料來源：臺灣證券交易所\n"
+        "僅供參考，不構成投資建議。\n"
         "#台股 #融資餘額 #籌碼面 #每日盤後"
     )
     with open("caption_margin.txt", "w", encoding="utf-8") as f:
