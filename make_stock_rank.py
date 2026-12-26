@@ -157,23 +157,19 @@ def fetch_tpex(day):
 def panel(ax, items, title, color):
     def short(n):
         code, _, name = n.partition(" ")
-        return f"{code} {name[:6]}" if len(name) > 6 else n
+        return f"{code} {name[:4]}…" if len(name) > 4 else n
     labels = [short(n) for n, _ in items][::-1]
     vals = [v for _, v in items][::-1]
     ax.set_facecolor("#F8FAFC")
-    ax.barh(labels, vals, color=color, height=0.62, zorder=3)
+    # 賣超也由左往右長(用絕對值),跟買超方向一致好對照
+    plot_vals = [abs(v) for v in vals]
+    ax.barh(labels, plot_vals, color=color, height=0.62, zorder=3)
     ax.set_title(title, fontsize=16, pad=10, color="#0F172A", fontweight="bold",
                  loc="left")
     for i, v in enumerate(vals):
-        if v >= 0:
-            ax.annotate(f"{v:+,.0f}", (v, i), ha="left", va="center",
-                        fontsize=10.5, color=color, fontweight="bold",
-                        xytext=(4, 0), textcoords="offset points")
-        else:
-            # 賣超數值寫在綠條右側外,避免壓到股票名稱
-            ax.annotate(f"{v:+,.0f}", (0, i), ha="left", va="center",
-                        fontsize=10.5, color=color, fontweight="bold",
-                        xytext=(4, 0), textcoords="offset points")
+        ax.annotate(f"{v:+,.0f}", (abs(v), i), ha="left", va="center",
+                    fontsize=10.5, color=color, fontweight="bold",
+                    xytext=(4, 0), textcoords="offset points")
     ax.margins(x=0.45)
     ax.set_xticks([])
     ax.tick_params(axis="y", labelsize=11.5, colors="#0F172A", length=0)
@@ -240,7 +236,7 @@ def main():
     fig.text(0.07, 0.888, "單位：張", fontsize=14, color=MUTED, va="center")
 
     red, green = "#DC2626", "#16A34A"
-    positions = [(0.195, 0.53), (0.645, 0.53), (0.195, 0.115), (0.645, 0.115)]
+    positions = [(0.205, 0.53), (0.65, 0.53), (0.205, 0.115), (0.65, 0.115)]
     panels = [
         (foreign[:10], "外資買超前10名", red),
         (trust[:10], "投信買超前10名", red),
@@ -248,7 +244,7 @@ def main():
         (trust[::-1][:10], "投信賣超前10名", green),
     ]
     for (left, bottom), (items, title, color) in zip(positions, panels):
-        ax = fig.add_axes([left, bottom, 0.245, 0.30])
+        ax = fig.add_axes([left, bottom, 0.235, 0.30])
         panel(ax, items, title, color)
     fig.text(0.5, 0.052, f"資料來源：{source}｜僅供參考，不構成投資建議",
              fontsize=12.5, color=MUTED, ha="center", va="center")

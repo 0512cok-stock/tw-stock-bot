@@ -186,7 +186,8 @@ def main():
         ax.spines[sp].set_visible(False)
     ax.spines["bottom"].set_color(BORDER)
     ax.set_yticks([])
-    ax.set_xticks([])
+    ax.set_xticks(range(len(names)))
+    ax.set_xticklabels(["外資", "投信", "自營商", "合計"], fontsize=15, color=INK)
     for b, v in zip(bars, values):
         ax.annotate(f"{v:+,.1f}", (b.get_x() + b.get_width() / 2, v),
                     ha="center", va="bottom" if v >= 0 else "top", fontsize=16,
