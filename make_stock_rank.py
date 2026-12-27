@@ -182,7 +182,8 @@ def main():
     now = dt.datetime.now(tw)
     today = now.date()
     # 排程被延遲到半夜才跑時,改抓最近一個交易日,不要因為跨日就跳過
-    use_latest = os.environ.get("USE_LATEST") == "true" or now.hour < 12
+    manual_latest = os.environ.get("USE_LATEST") == "true"
+    use_latest = manual_latest or now.hour < 12
 
     data = None
     for i in range(8 if use_latest else 1):
@@ -191,6 +192,15 @@ def main():
             break
     if not data:
         print("今天沒有新資料(休市或尚未公布),不發文")
+        raise SystemExit(0)
+    yesterday = (today - dt.timedelta(days=1)).strftime("%Y%m%d")
+    if (
+        now.hour < 12
+        and not manual_latest
+        and data["date"] not in (today.strftime("%Y%m%d"), yesterday)
+    ):
+        # 半夜補發只接受昨天的資料,避免休市日排程延遲到隔天早上重複發
+        print("最近交易日不是昨天,避免重複發文,跳過")
         raise SystemExit(0)
 
     fields = data["fields"]

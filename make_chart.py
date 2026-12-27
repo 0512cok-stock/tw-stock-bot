@@ -116,7 +116,11 @@ def main():
     if not data:
         raise SystemExit("找不到資料")
 
-    if data["date"] != today.strftime("%Y%m%d") and not overnight:
+    yesterday = (today - dt.timedelta(days=1)).strftime("%Y%m%d")
+    if data["date"] != today.strftime("%Y%m%d") and not (
+        overnight and data["date"] == yesterday
+    ):
+        # 半夜補發只接受昨天的資料,避免休市日排程延遲到隔天早上重複發
         print("今天沒有新資料(休市或尚未公布),不發文")
         raise SystemExit(0)
 

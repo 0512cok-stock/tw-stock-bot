@@ -213,7 +213,8 @@ def main():
     now = dt.datetime.now(tw)
     today = now.date()
     # 排程被延遲到半夜才跑時,改用最近一個交易日,不要因為跨日就跳過
-    use_latest = os.environ.get("USE_LATEST", "").lower() == "true" or now.hour < 12
+    manual_latest = os.environ.get("USE_LATEST", "").lower() == "true"
+    use_latest = manual_latest or now.hour < 12
 
     # 往前收集最近 20 個交易日,畫走勢圖用
     history = []
@@ -230,6 +231,14 @@ def main():
         raise SystemExit("找不到融資餘額資料")
 
     latest = history[0]
+    if (
+        now.hour < 12
+        and not manual_latest
+        and latest["date"] not in (today, today - dt.timedelta(days=1))
+    ):
+        # 半夜補發只接受昨天的資料,避免休市日排程延遲到隔天早上重複發
+        print("最近交易日不是昨天,避免重複發文,跳過")
+        raise SystemExit(0)
     if latest["date"] != today and not use_latest:
         print("今天沒有新資料(休市或尚未公布),不發文")
         raise SystemExit(0)
